@@ -15,7 +15,7 @@
     "@auxbot/sentry": "workspace:*",
     "@discordjs/opus": "^0.10.0",
     "@discordjs/voice": "^0.19.2",
-    "@grpc/grpc-js": "^1.14.4",
+    "@grpc/grpc-js": "^1.14.5",
     "@grpc/proto-loader": "^0.7.15",
     "@snazzah/davey": "^0.1.12",
     "@t3-oss/env-core": "^0.12.0",
