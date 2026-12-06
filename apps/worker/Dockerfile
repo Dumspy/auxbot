@@ -21,8 +21,7 @@ RUN turbo prune @auxbot/worker --docker
 # Install dependencies
 FROM base AS installer
 RUN apk update
-# python3/make/g++ for compiling native deps (e.g. @discordjs/opus) from source
-RUN apk add --no-cache libc6-compat protobuf python3 make g++
+RUN apk add --no-cache libc6-compat protobuf
 WORKDIR /app
 
 # First install dependencies (as they change less often)
