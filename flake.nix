@@ -18,12 +18,12 @@
         devShells = {
           default = pkgs.mkShell rec {
             packages = with pkgs; [
-              nodePackages.nodejs
-              nodePackages.typescript
-              nodePackages.typescript-language-server
-              nodePackages.pnpm
+              nodejs_22
+              typescript
+              typescript-language-server
+              pnpm
               
-              # Dependencies for @discordjs/opus
+              # Dependencies for yt-dlp and audio processing
               python3
               ffmpeg
               
