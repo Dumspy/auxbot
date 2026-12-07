@@ -10,7 +10,7 @@ export const env = createEnv({
     DISCORD_CLIENT_ID: z.string(),
     WORKER_GRPC_PORT: z.string().default("50051"),
     INACTIVITY_TIMEOUT_MINUTES: z.string().default("20"),
-    SENTRY_DSN: z.string(),
+    SENTRY_DSN: z.string().optional(),
     REDIS_URL: z.string(),
     CHANNEL_REMINDER_USER_IDS: z.string().default(""),
     DEFAULT_TIMEZONE: z.string().default("Europe/Copenhagen"),

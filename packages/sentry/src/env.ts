@@ -3,7 +3,8 @@ import { z } from "zod";
 
 export const env = createEnv({
   server: {
-    SENTRY_DSN: z.string(),
+    SENTRY_DSN: z.string().optional(),
+    SENTRY_RELEASE: z.string().optional(),
     NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   },
   runtimeEnv: process.env,

@@ -55,7 +55,9 @@ USER nodejs
 COPY --from=installer /app .
 
 # Set environment variables
+ARG SENTRY_RELEASE
 ENV NODE_ENV=production
+ENV SENTRY_RELEASE=$SENTRY_RELEASE
 ENV PATH="/usr/local/bin:$PATH"
 
 CMD ["node", "apps/worker/dist/index.js"]

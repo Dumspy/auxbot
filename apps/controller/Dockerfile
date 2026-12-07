@@ -44,7 +44,9 @@ USER nodejs
 COPY --from=installer /app .
 
 # Set environment variables
+ARG SENTRY_RELEASE
 ENV NODE_ENV=production
+ENV SENTRY_RELEASE=$SENTRY_RELEASE
 ENV PORT=3000
 
 EXPOSE 3000
