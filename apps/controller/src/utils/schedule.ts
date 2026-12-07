@@ -89,19 +89,28 @@ export function parseDurationMs(text: string): number | null {
   return total;
 }
 
-export function parseReminderTime(when: string, timezone: string, repeat: Repeat): number {
+export function parseReminderTime(
+  when: string,
+  timezone: string,
+  repeat: Repeat,
+  nowMs: number = Date.now(),
+): number {
   if (!isValidTimezone(timezone)) {
     throw new ScheduleParseError("bad_timezone", `Unknown timezone "${timezone}".`);
   }
 
-  const nowMs = Date.now();
+  const now = DateTime.fromMillis(nowMs, { zone: timezone });
   const durationMs = parseDurationMs(when);
 
   if (durationMs !== null) {
     return nowMs + durationMs;
   }
 
-  const results = chrono.parse(when, new Date(nowMs), { forwardDate: true });
+  const results = chrono.parse(
+    when,
+    { instant: new Date(nowMs), timezone: now.offset },
+    { forwardDate: true },
+  );
   const first = results[0];
 
   if (!first) {
@@ -122,7 +131,7 @@ export function parseReminderTime(when: string, timezone: string, repeat: Repeat
   let fireMs: number;
 
   if (wallClock) {
-    const year = start.get("year") ?? new Date(nowMs).getFullYear();
+    const year = start.get("year") ?? now.year;
     const month = start.get("month") ?? 1;
     const day = start.get("day") ?? 1;
     const hour = start.get("hour") ?? 0;
