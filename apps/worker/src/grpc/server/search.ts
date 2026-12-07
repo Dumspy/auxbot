@@ -20,6 +20,8 @@ interface YtDlpResult {
   thumbnail: string;
   thumbnails?: Array<{ url?: string }>;
   view_count: number;
+  is_live?: boolean;
+  live_status?: string;
 }
 
 interface YtDlpPlaylistResult {
@@ -123,6 +125,14 @@ function getThumbnailUrl(result: YtDlpResult): string {
   return "";
 }
 
+function isLive(result: YtDlpResult): boolean {
+  return (
+    result.is_live === true ||
+    result.live_status === "is_live" ||
+    result.live_status === "is_upcoming"
+  );
+}
+
 function mapResult(result: YtDlpResult): SearchYouTubeResponse["results"][number] {
   return {
     id: result.id ?? "",
@@ -167,6 +177,8 @@ async function searchWithYtDlp(query: string): Promise<SearchYouTubeResponse["re
 
         try {
           const data = JSON.parse(line) as YtDlpResult;
+
+          if (isLive(data)) continue;
 
           results.push(mapResult(data));
         } catch (parseError) {
@@ -244,6 +256,7 @@ async function resolvePlaylistWithYtDlp(
         const parsed = JSON.parse(stdout) as YtDlpPlaylistResult;
         const entries = Array.isArray(parsed.entries) ? parsed.entries : [];
         const items = entries
+          .filter((entry) => !isLive(entry))
           .map(mapResult)
           .filter((item) => item.url.length > 0)
           .slice(0, limit);
