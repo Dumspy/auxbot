@@ -106,6 +106,8 @@ class Player {
         "-f",
         "bestaudio/best",
         "--no-playlist",
+        "--match-filters",
+        "!is_live & live_status!=is_upcoming",
         "--quiet",
         "--extract-audio",
         "--audio-format",
@@ -153,13 +155,16 @@ class Player {
 
         // Check if file exists
         if (!existsSync(filename)) {
-          captureException(new Error("Audio file was not created."), {
-            tags: {
-              function: "downloadAndPlayYouTubeAudio",
-              url,
+          captureException(
+            new Error("Audio file was not created (live streams are not supported)."),
+            {
+              tags: {
+                function: "downloadAndPlayYouTubeAudio",
+                url,
+              },
             },
-          });
-          reject(new Error("Audio file was not created."));
+          );
+          reject(new Error("Audio file was not created (live streams are not supported)."));
           return;
         }
 
