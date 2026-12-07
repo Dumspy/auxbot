@@ -1,6 +1,9 @@
 import * as k8s from "@kubernetes/client-node";
+import { captureException } from "@auxbot/sentry";
 import { env } from "../env.js";
 import { checkWorkerHealth } from "../grpc/client/health.js";
+
+const MAX_CONSECUTIVE_FAILURES = 5;
 
 // Interface to represent a tracked worker
 interface TrackedWorker {
@@ -10,6 +13,7 @@ interface TrackedWorker {
   channelId: string;
   healthy: boolean;
   lastChecked: Date;
+  consecutiveFailures: number;
 }
 
 export class WorkerRegistry {
@@ -59,6 +63,7 @@ export class WorkerRegistry {
       channelId,
       healthy: false,
       lastChecked: new Date(),
+      consecutiveFailures: 0,
     });
 
     console.log(
@@ -101,8 +106,12 @@ export class WorkerRegistry {
   private startHealthChecks(): void {
     // Check all workers every 30 seconds
     setInterval(async () => {
-      for (const [podName] of this.workers.entries()) {
-        await this.checkWorkerHealth(podName);
+      for (const podName of Array.from(this.workers.keys())) {
+        try {
+          await this.checkWorkerHealth(podName);
+        } catch (error) {
+          console.error(`Error checking health for worker ${podName}:`, error);
+        }
       }
     }, 30000);
   }
@@ -117,21 +126,107 @@ export class WorkerRegistry {
       return false;
     }
 
+    let isHealthy = false;
+
     try {
       // Use the worker's service DNS name to check health via gRPC
       const address = this.getWorkerServiceDns(worker.guildId);
-      const isHealthy = await checkWorkerHealth(address);
-
-      worker.healthy = isHealthy;
-      worker.lastChecked = new Date();
-
-      console.log(`Health check for worker ${podName}: ${isHealthy ? "HEALTHY" : "UNHEALTHY"}`);
-      return isHealthy;
+      isHealthy = await checkWorkerHealth(address);
     } catch (error) {
       console.error(`Error checking health for worker ${podName}:`, error);
-      worker.healthy = false;
-      worker.lastChecked = new Date();
-      return false;
+    }
+
+    worker.healthy = isHealthy;
+    worker.lastChecked = new Date();
+
+    if (isHealthy) {
+      worker.consecutiveFailures = 0;
+      console.log(`Health check for worker ${podName}: HEALTHY`);
+      return true;
+    }
+
+    worker.consecutiveFailures += 1;
+    console.log(`Health check for worker ${podName}: UNHEALTHY`);
+
+    await this.evictIfUnusable(podName, worker);
+
+    return false;
+  }
+
+  /**
+   * Evict a worker whose pod is gone or unresponsive
+   */
+  private async evictIfUnusable(podName: string, worker: TrackedWorker): Promise<void> {
+    try {
+      const status = await this.getPodStatus(podName);
+      const unresponsive =
+        status === "running" && worker.consecutiveFailures >= MAX_CONSECUTIVE_FAILURES;
+
+      if (status === "gone" || unresponsive) {
+        console.log(`Evicting worker ${podName} (pod status: ${status})`);
+        await this.cleanupWorker(podName);
+      }
+    } catch (error) {
+      console.error(`Failed to evict worker ${podName}:`, error);
+      captureException(error, {
+        tags: {
+          podName,
+          guildId: worker.guildId,
+        },
+      });
+    }
+  }
+
+  /**
+   * Check whether a worker pod is still alive
+   */
+  async isWorkerAlive(podName: string): Promise<boolean> {
+    return (await this.getPodStatus(podName)) !== "gone";
+  }
+
+  /**
+   * Resolve the current state of a worker pod
+   */
+  private async getPodStatus(podName: string): Promise<"gone" | "running" | "pending"> {
+    try {
+      const pod = await this.k8sApi.readNamespacedPod({
+        name: podName,
+        namespace: env.K8S_NAMESPACE,
+      });
+
+      const phase = pod.status?.phase;
+      if (phase === "Succeeded" || phase === "Failed" || pod.metadata?.deletionTimestamp) {
+        return "gone";
+      }
+
+      return phase === "Running" ? "running" : "pending";
+    } catch (error) {
+      if (this.isNotFound(error)) {
+        return "gone";
+      }
+
+      console.error(`Error reading pod ${podName}:`, error);
+      return "pending";
+    }
+  }
+
+  /**
+   * Check whether a Kubernetes API error is a 404
+   */
+  private isNotFound(error: unknown): boolean {
+    return error instanceof k8s.ApiException && error.code === 404;
+  }
+
+  /**
+   * Await a Kubernetes API call, treating a 404 as success
+   */
+  private async ignoreNotFound(request: Promise<unknown>): Promise<void> {
+    try {
+      await request;
+    } catch (error) {
+      if (!this.isNotFound(error)) {
+        throw error;
+      }
     }
   }
 
@@ -185,6 +280,7 @@ export class WorkerRegistry {
             channelId,
             healthy: false,
             lastChecked: new Date(),
+            consecutiveFailures: 0,
           });
 
           console.log(
@@ -211,14 +307,18 @@ export class WorkerRegistry {
 
     try {
       // Clean up the pod and service
-      await this.k8sApi.deleteNamespacedPod({
-        name: podName,
-        namespace: env.K8S_NAMESPACE,
-      });
-      await this.k8sApi.deleteNamespacedService({
-        name: podName,
-        namespace: env.K8S_NAMESPACE,
-      });
+      await this.ignoreNotFound(
+        this.k8sApi.deleteNamespacedPod({
+          name: podName,
+          namespace: env.K8S_NAMESPACE,
+        }),
+      );
+      await this.ignoreNotFound(
+        this.k8sApi.deleteNamespacedService({
+          name: podName,
+          namespace: env.K8S_NAMESPACE,
+        }),
+      );
 
       // Unregister the worker
       this.unregisterWorker(podName);

@@ -19,11 +19,24 @@ export function getK8sApi() {
 export async function spawnWorkerPod(guildId: string, channelId: string): Promise<string> {
   // Check if a worker for this guild already exists
   const existingWorkers = workerRegistry.getWorkersByGuild(guildId);
-  if (existingWorkers[0]) {
-    // If there's an existing worker, return its pod name
-    const existingWorker = existingWorkers[0];
-    console.log(`Using existing worker for guild ${guildId}: ${existingWorker.pod.metadata?.name}`);
-    return existingWorker.pod.metadata?.name || "unknown";
+  const existingWorker = existingWorkers[0];
+  if (existingWorker) {
+    const existingPodName = existingWorker.pod.metadata?.name;
+
+    if (existingPodName && (await workerRegistry.isWorkerAlive(existingPodName))) {
+      // If there's a live existing worker, return its pod name
+      console.log(`Using existing worker for guild ${guildId}: ${existingPodName}`);
+      return existingPodName;
+    }
+
+    if (existingPodName) {
+      console.log(`Worker for guild ${guildId} is gone, cleaning up ${existingPodName}`);
+      try {
+        await workerRegistry.cleanupWorker(existingPodName);
+      } catch (error) {
+        console.error(`Failed to clean up dead worker ${existingPodName}:`, error);
+      }
+    }
   }
 
   // Create both service and pod resources
@@ -52,7 +65,7 @@ export async function spawnWorkerPod(guildId: string, channelId: string): Promis
   console.log(`Worker pod created: ${podName} for guild: ${guildId}, channel: ${channelId}`);
 
   // Register the newly spawned worker in our registry
-  workerRegistry.registerWorker(workerPod, guildId, channelId);
+  await workerRegistry.registerWorker(workerPod, guildId, channelId);
 
   return podName;
 }
