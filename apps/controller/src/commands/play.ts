@@ -229,7 +229,7 @@ async function showSearchMenu(state: SearchState): Promise<void> {
   results.forEach((result, index) => {
     embed.addFields({
       name: `${page * PAGE_SIZE + index + 1}. ${result.title}`,
-      value: `Duration: ${result.duration != null ? formatDuration(result.duration) : "Live"} | Uploader: ${result.uploader}`,
+      value: `Duration: ${result.duration > 0 ? formatDuration(result.duration) : "Live"} | Uploader: ${result.uploader}`,
     });
   });
 
