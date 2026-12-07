@@ -304,6 +304,9 @@ importers:
 
   packages/discord:
     dependencies:
+      '@auxbot/sentry':
+        specifier: workspace:*
+        version: link:../sentry
       discord.js:
         specifier: ^14.28.1
         version: 14.28.1

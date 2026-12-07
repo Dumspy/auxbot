@@ -1,4 +1,11 @@
-import { ChatInputCommandInteraction, Interaction, SlashCommandBuilder } from "discord.js";
+import {
+  ChatInputCommandInteraction,
+  Interaction,
+  InteractionReplyOptions,
+  MessageFlags,
+  SlashCommandBuilder,
+} from "discord.js";
+import { captureException } from "@auxbot/sentry";
 
 export interface AuxInteraction {
   data: SlashCommandBuilder;
@@ -18,6 +25,25 @@ export function getInteraction(name: string): AuxInteraction | undefined {
   return interactions.find((interaction) => interaction.data.name === name);
 }
 
+async function replyWithError(interaction: ChatInputCommandInteraction): Promise<void> {
+  const payload: InteractionReplyOptions = {
+    content: "Something went wrong while running this command.",
+    flags: MessageFlags.Ephemeral,
+  };
+
+  try {
+    if (interaction.replied || interaction.deferred) {
+      await interaction.followUp(payload);
+    } else {
+      await interaction.reply(payload);
+    }
+  } catch (replyError) {
+    captureException(replyError, {
+      tags: { function: "replyWithError", command: interaction.commandName },
+    });
+  }
+}
+
 export async function executeCommandHandler(interaction: Interaction): Promise<void> {
   if (!interaction.isChatInputCommand()) {
     console.log("Received a non-chat input command interaction, ignoring");
@@ -26,13 +52,19 @@ export async function executeCommandHandler(interaction: Interaction): Promise<v
 
   const command = getInteraction(interaction.commandName);
   if (!command) {
-    return Promise.reject("Command not found");
+    captureException(new Error(`Command not found: ${interaction.commandName}`), {
+      tags: { function: "executeCommandHandler", command: interaction.commandName },
+    });
+    await replyWithError(interaction);
+    return;
   }
 
   try {
-    return await command.execute(interaction);
+    await command.execute(interaction);
   } catch (error) {
-    console.error("Error executing command:", error);
-    return await Promise.reject(new Error("Failed to execute command"));
+    captureException(error, {
+      tags: { function: "executeCommandHandler", command: interaction.commandName },
+    });
+    await replyWithError(interaction);
   }
 }
