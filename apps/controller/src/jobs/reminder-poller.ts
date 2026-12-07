@@ -43,7 +43,9 @@ async function deliver(client: Client, reminder: Reminder, content: string): Pro
 
   await channel.send({
     content,
-    allowedMentions: { parse: ["users", "roles", "everyone"] },
+    allowedMentions: {
+      parse: reminder.allowMassMentions ? ["users", "roles", "everyone"] : ["users"],
+    },
   });
 }
 

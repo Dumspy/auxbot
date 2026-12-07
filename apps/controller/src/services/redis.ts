@@ -19,10 +19,12 @@ export function getRedis(): Redis {
   return client;
 }
 
-export function getChannelReminderAllowlist(): Set<string> {
-  return new Set(
-    env.CHANNEL_REMINDER_USER_IDS.split(",")
-      .map((id) => id.trim())
-      .filter((id) => id.length > 0),
-  );
+const channelReminderAllowlist = new Set(
+  env.CHANNEL_REMINDER_USER_IDS.split(",")
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0),
+);
+
+export function isChannelReminderAllowed(guildId: string, userId: string): boolean {
+  return channelReminderAllowlist.has(`${guildId}:${userId}`);
 }
