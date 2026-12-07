@@ -7,11 +7,12 @@ interface InitOptions {
   tags?: Record<string, string>;
 }
 
-export function initSentry(options: InitOptions = {}) {
-  console.log("Initializing Sentry with options:", options);
-  console.log("SENTRY_DSN:", env.SENTRY_DSN ? "Set" : "Not set");
-  console.log("NODE_ENV:", env.NODE_ENV);
+export interface CaptureContext {
+  tags?: Record<string, string | number | boolean | null | undefined>;
+  [key: string]: unknown;
+}
 
+export function initSentry(options: InitOptions = {}) {
   if (!env.SENTRY_DSN) {
     console.warn("Sentry DSN not provided, error reporting will be disabled");
     return;
@@ -21,12 +22,12 @@ export function initSentry(options: InitOptions = {}) {
     Sentry.init({
       dsn: env.SENTRY_DSN,
       environment: env.NODE_ENV,
-      // release: options.release,
-      // serverName: options.serverName,
-      // initialScope: {
-      //     tags: options.tags,
-      // },
-      debug: true, // Enable debug logging
+      debug: env.NODE_ENV === "development",
+      release: options.release ?? env.SENTRY_RELEASE,
+      serverName: options.serverName,
+      initialScope: {
+        tags: options.tags,
+      },
     });
     console.log("Sentry initialized successfully");
   } catch (error) {
@@ -34,15 +35,34 @@ export function initSentry(options: InitOptions = {}) {
   }
 }
 
-export function captureException(error: Error | unknown, context?: Record<string, any>) {
+function toSentryTags(tags: CaptureContext["tags"]): Record<string, string | number | boolean> {
+  const result: Record<string, string | number | boolean> = {};
+
+  if (!tags) {
+    return result;
+  }
+
+  for (const [key, value] of Object.entries(tags)) {
+    if (value != null) {
+      result[key] = value;
+    }
+  }
+
+  return result;
+}
+
+export function captureException(error: Error | unknown, context?: CaptureContext) {
   console.error("Error captured:", error, context ? { context } : "");
 
   if (!env.SENTRY_DSN) {
     return;
   }
 
+  const { tags, ...extra } = context ?? {};
+
   Sentry.captureException(error, {
-    extra: context,
+    tags: toSentryTags(tags),
+    extra,
   });
 }
 
