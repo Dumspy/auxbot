@@ -99,8 +99,12 @@ export class WorkerRegistry {
    * Start periodic health checks for all workers
    */
   private startHealthChecks(): void {
+    void this.cleanupTerminatedWorkers();
+
     // Check all workers every 30 seconds
     setInterval(async () => {
+      await this.cleanupTerminatedWorkers();
+
       for (const [podName] of this.workers.entries()) {
         await this.checkWorkerHealth(podName);
       }
@@ -160,6 +164,12 @@ export class WorkerRegistry {
         const podName = pod.metadata?.name;
         if (!podName) continue;
 
+        const phase = pod.status?.phase;
+        if (phase === "Succeeded" || phase === "Failed") {
+          console.log(`Skipping terminated worker pod ${podName} (phase: ${phase})`);
+          continue;
+        }
+
         // Extract guild ID and channel ID from pod labels
         const guildId = pod.metadata?.labels?.["discord-guild-id"];
         const channelId = pod.metadata?.labels?.["discord-channel-id"];
@@ -197,6 +207,69 @@ export class WorkerRegistry {
     } catch (error) {
       console.error("Error loading existing workers:", error);
       throw error;
+    }
+  }
+
+  /**
+   * Delete a worker pod and its service, tolerating already-removed resources
+   */
+  private async deletePodAndService(podName: string): Promise<void> {
+    try {
+      await this.k8sApi.deleteNamespacedPod({
+        name: podName,
+        namespace: env.K8S_NAMESPACE,
+      });
+    } catch (error) {
+      if (!this.isNotFoundError(error)) throw error;
+    }
+
+    try {
+      await this.k8sApi.deleteNamespacedService({
+        name: podName,
+        namespace: env.K8S_NAMESPACE,
+      });
+    } catch (error) {
+      if (!this.isNotFoundError(error)) throw error;
+    }
+  }
+
+  private isNotFoundError(error: unknown): boolean {
+    return error instanceof k8s.ApiException && error.code === 404;
+  }
+
+  /**
+   * Remove worker resources for pods that have terminated
+   */
+  private async cleanupTerminatedWorkers(): Promise<void> {
+    try {
+      const pods = await this.k8sApi.listNamespacedPod({
+        namespace: env.K8S_NAMESPACE,
+        labelSelector: "app=worker",
+      });
+
+      for (const pod of pods.items) {
+        const podName = pod.metadata?.name;
+        const phase = pod.status?.phase;
+
+        if (!podName || (phase !== "Succeeded" && phase !== "Failed")) continue;
+
+        try {
+          await this.deletePodAndService(podName);
+
+          if (this.workers.has(podName)) {
+            this.unregisterWorker(podName);
+          }
+
+          console.log(`Cleaned up terminated worker pod ${podName} (phase: ${phase})`);
+        } catch (error) {
+          console.error(
+            `Error cleaning up terminated worker pod ${podName} (phase: ${phase}):`,
+            error,
+          );
+        }
+      }
+    } catch (error) {
+      console.error("Error listing worker pods for cleanup:", error);
     }
   }
 
