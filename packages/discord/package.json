@@ -11,6 +11,7 @@
     "build": "tsc"
   },
   "dependencies": {
+    "@auxbot/sentry": "workspace:*",
     "discord.js": "^14.28.1"
   },
   "devDependencies": {
