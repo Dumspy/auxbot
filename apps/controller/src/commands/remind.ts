@@ -1,9 +1,11 @@
 import { registerInteraction } from "@auxbot/discord/interaction";
 import { captureException } from "@auxbot/sentry";
-import { EmbedBuilder, SlashCommandBuilder } from "discord.js";
+import { EmbedBuilder, PermissionFlagsBits, SlashCommandBuilder } from "discord.js";
 import { env } from "../env.js";
-import { getChannelReminderAllowlist } from "../services/redis.js";
+import { isChannelReminderAllowed } from "../services/redis.js";
 import {
+  MAX_REMINDERS_PER_USER,
+  ReminderLimitError,
   createReminder,
   deleteReminder,
   listReminders,
@@ -131,19 +133,17 @@ async function handleCreate(
   }
 
   if (targetOption === "here") {
-    const allowlist = getChannelReminderAllowlist();
-
-    if (!allowlist.has(interaction.user.id)) {
+    if (!interaction.guildId || !interaction.channelId) {
       await interaction.reply({
-        content: "Only approved users can post channel reminders.",
+        content: "Channel reminders must be created from a server channel.",
         ephemeral: true,
       });
       return;
     }
 
-    if (!interaction.guildId || !interaction.channelId) {
+    if (!isChannelReminderAllowed(interaction.guildId, interaction.user.id)) {
       await interaction.reply({
-        content: "Channel reminders must be created from a server channel.",
+        content: "Only approved users can post channel reminders.",
         ephemeral: true,
       });
       return;
@@ -171,6 +171,11 @@ async function handleCreate(
     throw error;
   }
 
+  const allowMassMentions =
+    targetOption === "here"
+      ? (interaction.memberPermissions?.has(PermissionFlagsBits.MentionEveryone) ?? false)
+      : false;
+
   try {
     const reminder = await createReminder({
       guildId: targetOption === "here" ? interaction.guildId : (interaction.guildId ?? null),
@@ -180,6 +185,7 @@ async function handleCreate(
       timezone,
       repeat: repeatOption,
       target: targetOption,
+      allowMassMentions,
       nextFireAt,
     });
 
@@ -190,6 +196,14 @@ async function handleCreate(
       ephemeral: true,
     });
   } catch (error) {
+    if (error instanceof ReminderLimitError) {
+      await interaction.reply({
+        content: `You can have at most ${MAX_REMINDERS_PER_USER} reminders. Delete one with /remind delete first.`,
+        ephemeral: true,
+      });
+      return;
+    }
+
     captureException(error, { tags: { command: "remind", subcommand: "create" } });
     await interaction.reply({
       content: "Reminders are temporarily unavailable. Please try again later.",

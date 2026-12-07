@@ -5,6 +5,15 @@ import { nextAfterFire, type Repeat } from "../utils/schedule.js";
 export type ReminderTarget = "me" | "here";
 export type ReminderStatus = "scheduled" | "failed";
 
+export const MAX_REMINDERS_PER_USER = 25;
+
+export class ReminderLimitError extends Error {
+  constructor() {
+    super(`You can have at most ${MAX_REMINDERS_PER_USER} reminders.`);
+    this.name = "ReminderLimitError";
+  }
+}
+
 export interface Reminder {
   id: string;
   guildId: string | null;
@@ -14,6 +23,7 @@ export interface Reminder {
   timezone: string;
   repeat: Repeat;
   target: ReminderTarget;
+  allowMassMentions: boolean;
   nextFireAt: number;
   status: ReminderStatus;
   failureReason: string | null;
@@ -28,6 +38,7 @@ export interface CreateReminderInput {
   timezone: string;
   repeat: Repeat;
   target: ReminderTarget;
+  allowMassMentions: boolean;
   nextFireAt: number;
 }
 
@@ -51,6 +62,7 @@ function toHash(reminder: Reminder): Record<string, string> {
     timezone: reminder.timezone,
     repeat: reminder.repeat,
     target: reminder.target,
+    allowMassMentions: reminder.allowMassMentions ? "1" : "0",
     nextFireAt: String(reminder.nextFireAt),
     status: reminder.status,
     failureReason: reminder.failureReason ?? "",
@@ -95,12 +107,23 @@ function fromHash(hash: Record<string, string>): Reminder | null {
     timezone,
     repeat,
     target,
+    allowMassMentions: hash["allowMassMentions"] === "1",
     nextFireAt,
     status,
     failureReason: hash["failureReason"] ? hash["failureReason"] : null,
     createdAt,
   };
 }
+
+const CREATE_SCRIPT = `
+if redis.call('SCARD', KEYS[1]) >= tonumber(ARGV[1]) then
+  return 0
+end
+redis.call('HSET', KEYS[2], unpack(ARGV, 4))
+redis.call('ZADD', KEYS[3], ARGV[2], ARGV[3])
+redis.call('SADD', KEYS[1], ARGV[3])
+return 1
+`;
 
 export async function createReminder(input: CreateReminderInput): Promise<Reminder> {
   const reminder: Reminder = {
@@ -112,18 +135,29 @@ export async function createReminder(input: CreateReminderInput): Promise<Remind
     timezone: input.timezone,
     repeat: input.repeat,
     target: input.target,
+    allowMassMentions: input.allowMassMentions,
     nextFireAt: input.nextFireAt,
     status: "scheduled",
     failureReason: null,
     createdAt: Date.now(),
   };
 
-  const redis = getRedis();
-  const pipeline = redis.pipeline();
-  pipeline.hset(reminderKey(reminder.id), toHash(reminder));
-  pipeline.zadd(DUE_KEY, reminder.nextFireAt, reminder.id);
-  pipeline.sadd(userKey(reminder.creatorId), reminder.id);
-  await pipeline.exec();
+  const fields = Object.entries(toHash(reminder)).flatMap(([field, value]) => [field, value]);
+  const result = await getRedis().eval(
+    CREATE_SCRIPT,
+    3,
+    userKey(reminder.creatorId),
+    reminderKey(reminder.id),
+    DUE_KEY,
+    String(MAX_REMINDERS_PER_USER),
+    String(reminder.nextFireAt),
+    reminder.id,
+    ...fields,
+  );
+
+  if (result !== 1) {
+    throw new ReminderLimitError();
+  }
 
   return reminder;
 }
