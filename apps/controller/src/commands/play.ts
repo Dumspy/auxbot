@@ -17,6 +17,7 @@ import { resolveYouTubePlaylist, searchYouTube } from "../grpc/client/search.js"
 import { workerRegistry } from "../k8s.js";
 import {
   getSpotifyInputKind,
+  type SpotifyInputKind,
   type SpotifyPlaylistMetadata,
   SpotifyResolveError,
   resolveSpotifyPlaylist,
@@ -853,7 +854,25 @@ registerInteraction({
       return;
     }
 
-    const spotifyInputKind = getSpotifyInputKind(songInput);
+    let spotifyInputKind: SpotifyInputKind | null;
+
+    try {
+      spotifyInputKind = getSpotifyInputKind(songInput);
+    } catch (error) {
+      if (!(error instanceof SpotifyResolveError)) {
+        throw error;
+      }
+
+      await interaction.editReply({
+        embeds: [
+          new EmbedBuilder()
+            .setTitle("Unsupported Spotify link")
+            .setDescription(error.message)
+            .setColor("#ff0000"),
+        ],
+      });
+      return;
+    }
 
     if (spotifyInputKind === "track") {
       await handleSpotifyTrack(interaction, songInput);
