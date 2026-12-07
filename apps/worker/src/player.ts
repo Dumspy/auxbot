@@ -36,7 +36,6 @@ class Player {
           function: "player.on error",
         },
       });
-      this.playNext();
     });
 
     this.player.on("stateChange", (oldState, newState) => {
@@ -244,9 +243,7 @@ class Player {
 
     this.player.stop();
 
-    if (hasNextSong) {
-      setTimeout(() => this.playNext(), 0);
-    } else {
+    if (!hasNextSong) {
       queue.playing = false;
       this.currentSong = null;
     }
