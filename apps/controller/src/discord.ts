@@ -3,6 +3,7 @@ import { executeCommandHandler, getInteractions } from "@auxbot/discord/interact
 import { env } from "./env.js";
 import * as path from "path";
 import * as fs from "fs";
+import { pathToFileURL } from "url";
 
 const client = new Client({
   intents: [GatewayIntentBits.Guilds],
@@ -10,12 +11,14 @@ const client = new Client({
 
 async function importCommands() {
   const commandsPath = path.join(import.meta.dirname, "commands");
-  const commandsFolder = fs.readdirSync(commandsPath).filter((file) => file.endsWith(".js"));
+  const commandsFolder = fs
+    .readdirSync(commandsPath)
+    .filter((file) => (file.endsWith(".js") || file.endsWith(".ts")) && !file.endsWith(".d.ts"));
 
   for (const file of commandsFolder) {
     const filePath = path.join(commandsPath, file);
 
-    await import(filePath);
+    await import(pathToFileURL(filePath).href);
   }
 }
 
