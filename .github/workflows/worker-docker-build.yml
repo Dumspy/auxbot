@@ -7,6 +7,18 @@ on:
       - "apps/worker/**"
       - "packages/**"
       - ".github/workflows/worker-docker-build.yml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+  pull_request:
+    branches: [master]
+    paths:
+      - "apps/worker/**"
+      - "packages/**"
+      - ".github/workflows/worker-docker-build.yml"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
   # Allow manual trigger from the Actions tab
   workflow_dispatch:
 
