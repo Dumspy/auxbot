@@ -22,6 +22,7 @@ export function createWorkerResources(guildId: string, channelId: string): Worke
       },
     },
     spec: {
+      restartPolicy: "Never",
       containers: [
         {
           name: "worker",
